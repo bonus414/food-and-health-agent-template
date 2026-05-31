@@ -99,6 +99,14 @@ COACHING_MODE=none            # default — logs without pushing any particular 
 
 you can also type a free-text goal: `COACHING_MODE=low sodium for heart health`. the agent will try to support it.
 
+**add a tool** — implement it in `core/tools.py`, register it in `TOOL_SCHEMAS` and `TOOL_DISPATCH`, then add a thin wrapper in `deploy/hermes-local/mcp_server.py` for Level 3. see [`docs/DESIGN.md`](docs/DESIGN.md) for the full walkthrough.
+
+---
+
+## for contributors
+
+[`docs/DESIGN.md`](docs/DESIGN.md) covers the staircase, the core/runtime contract, the data model, and how to add a tool end to end.
+
 ---
 
 ## license
