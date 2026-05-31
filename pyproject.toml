@@ -1,0 +1,13 @@
+[project]
+name = "food-and-health-agent-template"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["anthropic>=0.40", "httpx>=0.27"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+mcp = ["mcp>=1.2"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
