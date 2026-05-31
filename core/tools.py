@@ -173,6 +173,160 @@ def get_today_status() -> str:
         conn.close()
 
 
+def lookup_nutrition(query: str) -> str:
+    """Look up calories/protein/fiber/sodium for a food from USDA.
+
+    Call BEFORE log_food to get accurate macros, then scale to the portion.
+    """
+    result = nutrition.lookup_nutrition(query)
+    if result is None:
+        return json.dumps({"error": "no_match", "query": query})
+    return json.dumps(result)
+
+
+def get_day_status(date: str) -> str:
+    """Return the daily_log rollup for any YYYY-MM-DD date."""
+    with db.connect() as conn:
+        day = db.get_or_create_daily_log(conn, date)
+        return json.dumps({
+            "date": date,
+            "calories": day["calories_consumed"],
+            "protein_g": day["protein_g"],
+            "fiber_g": day["fiber_g"],
+            "sodium_mg": day["sodium_mg"],
+            "fluid_oz": day["fluid_oz"],
+            "meals_logged": day["meals_logged"],
+            "movement_minutes": day["movement_minutes"],
+            "sleep_hours": day["sleep_hours"],
+        })
+
+
+def get_meal_log(date: str | None = None) -> str:
+    """Return a JSON list of food events for a date (default today).
+
+    Each item: {id, time (HH:MM), meal, description, calories}.
+    """
+    date = date or _today()
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT id, ts, payload FROM events WHERE date=? AND type='food' ORDER BY id",
+            (date,),
+        ).fetchall()
+    entries = []
+    for row in rows:
+        p = json.loads(row["payload"])
+        try:
+            time_str = datetime.fromisoformat(row["ts"]).strftime("%H:%M")
+        except (ValueError, TypeError):
+            time_str = ""
+        entries.append({
+            "id": row["id"],
+            "time": time_str,
+            "meal": p.get("meal"),
+            "description": p.get("description"),
+            "calories": p.get("calories"),
+        })
+    return json.dumps(entries)
+
+
+def delete_event(event_id: int) -> str:
+    """Delete an event by id and re-rollup that date's daily_log."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT date FROM events WHERE id=?", (event_id,)
+        ).fetchone()
+        if row is None:
+            return json.dumps({"deleted": False, "error": "not_found"})
+        date = row["date"]
+        conn.execute("DELETE FROM events WHERE id=?", (event_id,))
+        conn.commit()
+        db.rollup_daily_log(conn, date)
+    return json.dumps({"deleted": event_id, "date": date})
+
+
+def log_movement(
+    activity: str,
+    duration_min: int | None = None,
+    notes: str | None = None,
+) -> str:
+    """Log a movement/exercise event and update today's movement_minutes."""
+    date = _today()
+    payload = {"activity": activity, "duration_min": duration_min, "notes": notes}
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO events (ts, date, type, payload) VALUES (?, ?, 'movement', ?)",
+            (_now_ts(), date, json.dumps(payload)),
+        )
+        conn.commit()
+        db.rollup_daily_log(conn, date)
+        day = db.get_or_create_daily_log(conn, date)
+        movement_minutes_today = day["movement_minutes"]
+    return json.dumps({
+        "logged": activity,
+        "duration_min": duration_min,
+        "movement_minutes_today": movement_minutes_today,
+    })
+
+
+def log_sleep(
+    hours: float,
+    date: str | None = None,
+    notes: str | None = None,
+) -> str:
+    """Log sleep hours for a date (default today) and update daily_log."""
+    date = date or _today()
+    payload = {"hours": hours, "notes": notes}
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO events (ts, date, type, payload) VALUES (?, ?, 'sleep', ?)",
+            (_now_ts(), date, json.dumps(payload)),
+        )
+        db.get_or_create_daily_log(conn, date)
+        conn.execute(
+            "UPDATE daily_log SET sleep_hours=? WHERE date=?",
+            (hours, date),
+        )
+    return json.dumps({"logged_sleep_hours": hours, "date": date})
+
+
+def get_sleep_summary(days: int = 7) -> str:
+    """Return the last N calendar days of sleep from daily_log with average."""
+    from datetime import date as _date, timedelta
+    cutoff = (_date.today() - timedelta(days=days - 1)).isoformat()
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT date, sleep_hours FROM daily_log "
+            "WHERE sleep_hours IS NOT NULL AND date >= ? ORDER BY date DESC LIMIT ?",
+            (cutoff, days),
+        ).fetchall()
+    nights = [{"date": r["date"], "hours": r["sleep_hours"]} for r in rows]
+    if nights:
+        avg = round(sum(n["hours"] for n in nights) / len(nights), 2)
+    else:
+        avg = None
+    return json.dumps({"nights": nights, "avg_hours": avg})
+
+
+def log_vitals(note: str) -> str:
+    """Log a freeform vitals note (e.g. 'bp 120/80', 'weight 165')."""
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO events (ts, date, type, payload) VALUES (?, ?, 'vitals', ?)",
+            (_now_ts(), _today(), json.dumps({"note": note})),
+        )
+    return json.dumps({"logged": "vitals", "note": note})
+
+
+def log_symptom(note: str) -> str:
+    """Log a freeform symptom note (e.g. 'headache after lunch')."""
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO events (ts, date, type, payload) VALUES (?, ?, 'symptom', ?)",
+            (_now_ts(), _today(), json.dumps({"note": note})),
+        )
+    return json.dumps({"logged": "symptom", "note": note})
+
+
 TOOL_SCHEMAS = [
     {"name": "log_food",
      "description": "Log a food/meal. Pass calories/protein_g/etc. if known; "
@@ -192,11 +346,76 @@ TOOL_SCHEMAS = [
      "description": "Today's nutrition totals and meals logged. Call at the "
                     "start of every turn.",
      "input_schema": {"type": "object", "properties": {}}},
+    {"name": "lookup_nutrition",
+     "description": "Look up calories/protein/fiber/sodium for a food from USDA. "
+                    "Call BEFORE log_food to get accurate macros, then scale to the portion.",
+     "input_schema": {"type": "object", "properties": {
+         "query": {"type": "string"},
+     }, "required": ["query"]}},
+    {"name": "get_day_status",
+     "description": "Return daily_log rollup (calories, protein_g, fiber_g, sodium_mg, "
+                    "fluid_oz, meals_logged, movement_minutes, sleep_hours) for any "
+                    "YYYY-MM-DD date.",
+     "input_schema": {"type": "object", "properties": {
+         "date": {"type": "string", "description": "YYYY-MM-DD"},
+     }, "required": ["date"]}},
+    {"name": "get_meal_log",
+     "description": "Return a list of food events for a date (default today). "
+                    "Each item: {id, time, meal, description, calories}. "
+                    "Use the id to delete a specific entry.",
+     "input_schema": {"type": "object", "properties": {
+         "date": {"type": "string", "description": "YYYY-MM-DD (optional, default today)"},
+     }}},
+    {"name": "delete_event",
+     "description": "Delete an event by its id and re-rollup that date's daily totals.",
+     "input_schema": {"type": "object", "properties": {
+         "event_id": {"type": "integer"},
+     }, "required": ["event_id"]}},
+    {"name": "log_movement",
+     "description": "Log a movement/exercise event. duration_min updates today's "
+                    "movement_minutes rollup.",
+     "input_schema": {"type": "object", "properties": {
+         "activity": {"type": "string"},
+         "duration_min": {"type": "integer"},
+         "notes": {"type": "string"},
+     }, "required": ["activity"]}},
+    {"name": "log_sleep",
+     "description": "Log sleep hours for a date (default today).",
+     "input_schema": {"type": "object", "properties": {
+         "hours": {"type": "number"},
+         "date": {"type": "string", "description": "YYYY-MM-DD (optional, default today)"},
+         "notes": {"type": "string"},
+     }, "required": ["hours"]}},
+    {"name": "get_sleep_summary",
+     "description": "Return the last N days of sleep (date + hours) and average. "
+                    "Default 7 days.",
+     "input_schema": {"type": "object", "properties": {
+         "days": {"type": "integer", "description": "Number of days to look back (default 7)"},
+     }}},
+    {"name": "log_vitals",
+     "description": "Log a freeform vitals note (e.g. 'bp 120/80', 'weight 165 lbs').",
+     "input_schema": {"type": "object", "properties": {
+         "note": {"type": "string"},
+     }, "required": ["note"]}},
+    {"name": "log_symptom",
+     "description": "Log a freeform symptom note (e.g. 'headache after lunch', 'fatigue').",
+     "input_schema": {"type": "object", "properties": {
+         "note": {"type": "string"},
+     }, "required": ["note"]}},
 ]
 
 TOOL_DISPATCH = {
     "log_food": log_food,
     "get_today_status": get_today_status,
+    "lookup_nutrition": lookup_nutrition,
+    "get_day_status": get_day_status,
+    "get_meal_log": get_meal_log,
+    "delete_event": delete_event,
+    "log_movement": log_movement,
+    "log_sleep": log_sleep,
+    "get_sleep_summary": get_sleep_summary,
+    "log_vitals": log_vitals,
+    "log_symptom": log_symptom,
 }
 
 LEVEL1_TOOLS = ["log_food", "get_today_status"]
