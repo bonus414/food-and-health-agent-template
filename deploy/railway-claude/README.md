@@ -46,8 +46,6 @@ The USDA Food Data Central API is free. Sign up at https://fdc.nal.usda.gov/api-
 
 If you leave `USDA_API_KEY` blank, the agent falls back to the public `DEMO_KEY`, which is rate-limited. Fine to start, but you may hit limits if you log food frequently.
 
-**The repo never ships a USDA key.** You create your own — it takes about a minute.
-
 ---
 
 ## 4. deploy to Railway
@@ -97,13 +95,13 @@ Watch the build logs in the Railway dashboard. Once it shows "Deploy successful"
 
 Open Telegram and find the bot you created in Step 1. Send it a message:
 
-- `I had a turkey sandwich and an apple for lunch`
-- `what have I eaten today?`
-- `how much protein did I get this week?`
-- `add chicken thighs to my pantry`
-- send a photo of a nutrition label — it will read it
+- `I had a turkey sandwich and an apple for lunch.`
+- `What have I eaten today?`
+- `How much protein did I get this week?`
+- `Add chicken thighs to my pantry.`
+- Send a photo of a nutrition label — it will read it
 
-The agent keeps a running log in SQLite (persisted in Railway's volume or filesystem depending on your plan). It remembers what you've told it within a session and across sessions via the database.
+The agent keeps a running log in SQLite (persisted in Railway's volume or filesystem, depending on your plan). It remembers what you've told it within a session and across sessions via the database.
 
 ---
 
