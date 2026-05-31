@@ -59,6 +59,14 @@ CREATE TABLE IF NOT EXISTS preferences (
     item TEXT NOT NULL, category TEXT, sentiment TEXT, context TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS chat_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TIMESTAMP NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    tool_use_id TEXT
+);
 """
 
 def init_db(path: str | None = None) -> None:
