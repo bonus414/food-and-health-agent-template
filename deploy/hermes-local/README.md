@@ -15,7 +15,7 @@ run your agent fully locally. your meals, health notes, and pantry data never le
 - a machine that can run a local model (Apple Silicon works well; a GPU helps on Linux)
 - [Hermes](https://github.com/fiegoschris/hermes) installed
 - a Telegram bot token and your chat ID (same as Level 2 — see [`deploy/railway-claude/README.md`](../railway-claude/README.md) for the BotFather setup steps)
-- this repo cloned and the Python env set up (`pip install -e .`)
+- this repo cloned and the Python env set up (`pip install -e ".[mcp]"`)
 
 ---
 
@@ -102,4 +102,4 @@ open Telegram and send your bot a message. it should respond the same way it doe
 
 ## the same `core/`, different body
 
-the persona in `SOUL.md` is copied verbatim from `core/persona.py`. the 17 tools in `mcp_server.py` are identical to what Level 2 uses. the SQLite schema is the same. if you build a custom tool in `core/tools/`, it works at all three levels — you don't fork anything.
+the persona in `SOUL.md` is copied verbatim from `core/persona.py`. the 17 tools in `mcp_server.py` are identical to what Level 2 uses. the SQLite schema is the same. if you build a custom tool in `core/tools.py`, it works at all three levels — you don't fork anything.

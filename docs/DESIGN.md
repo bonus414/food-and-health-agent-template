@@ -13,7 +13,7 @@ previous one. The same `core/` package runs under all three.
 | Level | What it adds | Entry point |
 |-------|-------------|-------------|
 | **Level 1** — terminal | A REPL loop that feeds user input to the Claude API and calls tools. Proves the core works with no external dependencies beyond an API key. | `cli.py` |
-| **Level 2** — Railway + Telegram | Wraps the same loop in a Flask app. Telegram delivers messages; Railway hosts the container. Adds USDA nutrition lookup. | `deploy/railway-claude/` |
+| **Level 2** — Railway + Telegram | Wraps the same loop in a Telegram long-poll process. Telegram delivers messages; Railway hosts the container. Adds USDA nutrition lookup. | `deploy/railway-claude/` |
 | **Level 3** — Hermes + local models | Exposes every `core/` tool as an MCP server. Hermes (or any MCP host) handles the model loop; Telegram is provided by the host natively. Nothing leaves the machine. | `deploy/hermes-local/` |
 
 The idea: prove `core/` in a terminal first. Promote it to a phone-accessible bot.

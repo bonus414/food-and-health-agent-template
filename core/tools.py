@@ -76,9 +76,9 @@ def log_food(
 
         # Idempotency: same normalized description + identical macro signature on the
         # same day within the window → a repeat call. Don't double-count.
-        # Signature uses primary macros (description + calories + protein_g +
-        # sodium_mg + fluid_oz) — intentionally excludes fiber_g/serving_g/
-        # servings_* to mirror the proven donor agent's dedup key.
+        # Dedup signature intentionally uses primary macros only (description +
+        # calories + protein_g + sodium_mg + fluid_oz); fiber_g/serving_g/servings_*
+        # are excluded.
         norm = db.normalize_name(description)
         candidate_ts = datetime.now().astimezone()
         for row in conn.execute(

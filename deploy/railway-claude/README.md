@@ -87,7 +87,7 @@ Or set them in the Railway dashboard under your project's Variables tab — same
 railway up
 ```
 
-Railway will pick up `deploy/railway-claude/railway.json` at the repo root (or you can point to it with `--config deploy/railway-claude/railway.json`). The build uses `deploy/railway-claude/Dockerfile`, which copies the whole repo and runs `pip install -e .`.
+The config lives at `deploy/railway-claude/railway.json`. Point Railway at it by passing `--config deploy/railway-claude/railway.json` to `railway up`, or set the config path in the Railway service settings. The build uses `deploy/railway-claude/Dockerfile`, which copies the whole repo and runs `pip install -e .`.
 
 Watch the build logs in the Railway dashboard. Once it shows "Deploy successful", your bot is live.
 

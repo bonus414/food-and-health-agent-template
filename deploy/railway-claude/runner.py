@@ -1,7 +1,6 @@
-"""Level 2: Claude tool-use loop over the portable core. Persists chat history.
+"""Level 2: Claude tool-use loop over the portable core, persisting chat history.
 
-Ported from the dads-coach agent loop; Langfuse + Peloton-forcing removed. The
-agent's logic lives in core/; this file is only the Claude runtime + history.
+The agent's logic lives in core/; this file is only the Claude runtime + history.
 """
 from __future__ import annotations
 import json
