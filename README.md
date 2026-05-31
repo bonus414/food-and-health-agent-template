@@ -9,10 +9,12 @@ build your own food and health agent — start tiny, then make it real, then mak
 | level | what you get | status |
 |-------|-------------|--------|
 | **Level 1** | terminal CLI — log meals, ask questions, local SQLite | **runnable now** |
-| **Level 2** | Railway + Claude + Telegram — talk to it from your phone | coming soon |
+| **Level 2** | Railway + Claude + Telegram — talk to it from your phone | **runnable now** |
 | **Level 3** | Hermes + local models — fully private, no cloud | coming soon |
 
 `core/` is identical across all three levels. Only the transport changes.
+
+For the Level 2 deploy walkthrough (Telegram bot, Railway, USDA nutrition), see [`deploy/railway-claude/README.md`](deploy/railway-claude/README.md).
 
 ---
 
