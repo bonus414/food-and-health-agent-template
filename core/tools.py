@@ -327,6 +327,179 @@ def log_symptom(note: str) -> str:
     return json.dumps({"logged": "symptom", "note": note})
 
 
+# ---------------------------------------------------------------------------
+# Pantry tools
+# ---------------------------------------------------------------------------
+
+def get_pantry(category: str | None = None) -> str:
+    """Return active pantry items (finished=0), optionally filtered by category.
+
+    Each item: {id, item, category, quantity, expires_on}.
+    """
+    with db.connect() as conn:
+        if category is not None:
+            rows = conn.execute(
+                "SELECT id, item, category, quantity, expires_on "
+                "FROM pantry WHERE finished=0 AND category=? ORDER BY item",
+                (category,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, item, category, quantity, expires_on "
+                "FROM pantry WHERE finished=0 ORDER BY item",
+            ).fetchall()
+    return json.dumps([dict(r) for r in rows])
+
+
+def update_pantry(items: list[dict], action: str = "add") -> str:
+    """Add, update, or finish pantry items.
+
+    action: 'add' | 'update' — UPSERT each {item, category?, quantity?, expires_on?}.
+            'finish' — mark each {item} as finished=1.
+    Returns {action, count}.
+    """
+    count = 0
+    with db.connect() as conn:
+        for item_dict in items:
+            raw_name = item_dict.get("item", "")
+            item_lc = db.normalize_name(raw_name)
+            if action in ("add", "update"):
+                category = item_dict.get("category")
+                quantity = item_dict.get("quantity")
+                expires_on = item_dict.get("expires_on")
+                # Build the ON CONFLICT update clause dynamically based on provided fields
+                set_parts = ["updated_at=CURRENT_TIMESTAMP", "finished=0"]
+                if category is not None:
+                    set_parts.append("category=excluded.category")
+                if quantity is not None:
+                    set_parts.append("quantity=excluded.quantity")
+                if expires_on is not None:
+                    set_parts.append("expires_on=excluded.expires_on")
+                conn.execute(
+                    f"INSERT INTO pantry (item, item_lc, category, quantity, expires_on) "
+                    f"VALUES (?, ?, ?, ?, ?) "
+                    f"ON CONFLICT(item_lc) DO UPDATE SET {', '.join(set_parts)}",
+                    (raw_name, item_lc, category, quantity, expires_on),
+                )
+                count += conn.execute(
+                    "SELECT changes() AS n"
+                ).fetchone()["n"]
+            elif action == "finish":
+                conn.execute(
+                    "UPDATE pantry SET finished=1, updated_at=CURRENT_TIMESTAMP "
+                    "WHERE item_lc=?",
+                    (item_lc,),
+                )
+                count += conn.execute("SELECT changes() AS n").fetchone()["n"]
+    return json.dumps({"action": action, "count": count})
+
+
+# ---------------------------------------------------------------------------
+# Recipe tools
+# ---------------------------------------------------------------------------
+
+def save_recipe(
+    name: str,
+    ingredients,
+    instructions: str,
+    servings: float | None = None,
+    calories: int | None = None,
+    protein_g: float | None = None,
+    fiber_g: float | None = None,
+    sodium_mg: int | None = None,
+    tags=None,
+    notes: str | None = None,
+) -> str:
+    """Save or update a recipe. UPSERT on name (case-insensitive).
+
+    ingredients: list[str] or str. tags: list[str] or str.
+    Returns {saved: name, recipe_id: int}.
+    """
+    # Coerce list → string
+    if isinstance(ingredients, list):
+        ingredients = "\n".join(ingredients)
+    if isinstance(tags, list):
+        tags = ",".join(tags)
+    name_lc = db.normalize_name(name)
+
+    with db.connect() as conn:
+        conn.execute(
+            """INSERT INTO recipes
+               (name, name_lc, servings, ingredients, instructions,
+                calories, protein_g, fiber_g, sodium_mg, tags, notes)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(name_lc) DO UPDATE SET
+                   name=excluded.name,
+                   servings=COALESCE(excluded.servings, servings),
+                   ingredients=excluded.ingredients,
+                   instructions=excluded.instructions,
+                   calories=COALESCE(excluded.calories, calories),
+                   protein_g=COALESCE(excluded.protein_g, protein_g),
+                   fiber_g=COALESCE(excluded.fiber_g, fiber_g),
+                   sodium_mg=COALESCE(excluded.sodium_mg, sodium_mg),
+                   tags=COALESCE(excluded.tags, tags),
+                   notes=COALESCE(excluded.notes, notes),
+                   updated_at=CURRENT_TIMESTAMP
+            """,
+            (name, name_lc, servings, ingredients, instructions,
+             calories, protein_g, fiber_g, sodium_mg, tags, notes),
+        )
+        row = conn.execute(
+            "SELECT id FROM recipes WHERE name_lc=?", (name_lc,)
+        ).fetchone()
+        recipe_id = row["id"]
+    return json.dumps({"saved": name, "recipe_id": recipe_id})
+
+
+def list_recipes(limit: int = 25) -> str:
+    """Return saved recipes {id, name, servings, calories, tags} ordered by times_made DESC, name."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT id, name, servings, calories, tags "
+            "FROM recipes ORDER BY times_made DESC, name LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return json.dumps([dict(r) for r in rows])
+
+
+def get_recipe(recipe_id: int) -> str:
+    """Return the full recipe row as a dict, or {error: not_found}."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM recipes WHERE id=?", (recipe_id,)
+        ).fetchone()
+    if row is None:
+        return json.dumps({"error": "not_found"})
+    return json.dumps(dict(row))
+
+
+# ---------------------------------------------------------------------------
+# Meal suggestion context tool
+# ---------------------------------------------------------------------------
+
+def suggest_meal(meal_type: str | None = None) -> str:
+    """Return pantry + saved recipes + coaching goal so the model can suggest a meal.
+
+    This is a CONTEXT tool — it returns the data; YOU (the model) compose the
+    suggestion, honoring coaching_mode (if not 'none').
+    Returns {meal_type, coaching_mode, pantry: [{item, category, quantity}],
+             saved_recipes: [{id, name, tags}]}.
+    """
+    with db.connect() as conn:
+        pantry_rows = conn.execute(
+            "SELECT item, category, quantity FROM pantry WHERE finished=0 ORDER BY item"
+        ).fetchall()
+        recipe_rows = conn.execute(
+            "SELECT id, name, tags FROM recipes ORDER BY times_made DESC LIMIT 15"
+        ).fetchall()
+    return json.dumps({
+        "meal_type": meal_type,
+        "coaching_mode": config.COACHING_MODE,
+        "pantry": [dict(r) for r in pantry_rows],
+        "saved_recipes": [dict(r) for r in recipe_rows],
+    })
+
+
 TOOL_SCHEMAS = [
     {"name": "log_food",
      "description": "Log a food/meal. Pass calories/protein_g/etc. if known; "
@@ -402,6 +575,65 @@ TOOL_SCHEMAS = [
      "input_schema": {"type": "object", "properties": {
          "note": {"type": "string"},
      }, "required": ["note"]}},
+    {"name": "get_pantry",
+     "description": "Return active pantry items (finished=0), optionally filtered by category. "
+                    "Each item: {id, item, category, quantity, expires_on}.",
+     "input_schema": {"type": "object", "properties": {
+         "category": {"type": "string", "description": "Optional category filter (e.g. 'protein', 'dairy')"},
+     }}},
+    {"name": "update_pantry",
+     "description": "Add, update, or finish pantry items. "
+                    "action='add'/'update': UPSERT each {item, category?, quantity?, expires_on?}. "
+                    "action='finish': mark each {item} as used up. "
+                    "Returns {action, count}.",
+     "input_schema": {"type": "object", "properties": {
+         "items": {
+             "type": "array",
+             "items": {"type": "object", "properties": {
+                 "item": {"type": "string"},
+                 "category": {"type": "string"},
+                 "quantity": {"type": "string"},
+                 "expires_on": {"type": "string", "description": "YYYY-MM-DD"},
+             }, "required": ["item"]},
+         },
+         "action": {"type": "string", "enum": ["add", "update", "finish"], "description": "Default: add"},
+     }, "required": ["items"]}},
+    {"name": "save_recipe",
+     "description": "Save or update a recipe (UPSERT by name). "
+                    "ingredients may be a list or newline-separated string. "
+                    "tags may be a list or comma-separated string. "
+                    "Returns {saved: name, recipe_id}.",
+     "input_schema": {"type": "object", "properties": {
+         "name": {"type": "string"},
+         "ingredients": {"description": "list of strings or newline-separated string"},
+         "instructions": {"type": "string"},
+         "servings": {"type": "number"},
+         "calories": {"type": "integer"},
+         "protein_g": {"type": "number"},
+         "fiber_g": {"type": "number"},
+         "sodium_mg": {"type": "integer"},
+         "tags": {"description": "list of strings or comma-separated string"},
+         "notes": {"type": "string"},
+     }, "required": ["name", "ingredients", "instructions"]}},
+    {"name": "list_recipes",
+     "description": "Return saved recipes {id, name, servings, calories, tags} ordered by most-made. "
+                    "Default limit 25.",
+     "input_schema": {"type": "object", "properties": {
+         "limit": {"type": "integer", "description": "Max results (default 25)"},
+     }}},
+    {"name": "get_recipe",
+     "description": "Return the full recipe row (including ingredients and instructions) by id. "
+                    "Returns {error: not_found} if id doesn't exist.",
+     "input_schema": {"type": "object", "properties": {
+         "recipe_id": {"type": "integer"},
+     }, "required": ["recipe_id"]}},
+    {"name": "suggest_meal",
+     "description": "Returns pantry + saved recipes + the active coaching goal; "
+                    "YOU suggest a meal from this, honoring coaching_mode (if not 'none'). "
+                    "This is a context tool — you compose the actual suggestion.",
+     "input_schema": {"type": "object", "properties": {
+         "meal_type": {"type": "string", "description": "Optional meal type hint (e.g. 'breakfast', 'lunch', 'dinner', 'snack')"},
+     }}},
 ]
 
 TOOL_DISPATCH = {
@@ -416,6 +648,12 @@ TOOL_DISPATCH = {
     "get_sleep_summary": get_sleep_summary,
     "log_vitals": log_vitals,
     "log_symptom": log_symptom,
+    "get_pantry": get_pantry,
+    "update_pantry": update_pantry,
+    "save_recipe": save_recipe,
+    "list_recipes": list_recipes,
+    "get_recipe": get_recipe,
+    "suggest_meal": suggest_meal,
 }
 
 LEVEL1_TOOLS = ["log_food", "get_today_status"]
