@@ -64,10 +64,14 @@ CREATE TABLE IF NOT EXISTS preferences (
 def init_db(path: str | None = None) -> None:
     path = path or config.SQLITE_PATH
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with connect(path) as conn:
-        conn.executescript(SCHEMA)
+    conn = sqlite3.connect(path)
+    try:
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA busy_timeout=5000;")
+        conn.executescript(SCHEMA)
+        conn.commit()
+    finally:
+        conn.close()
 
 @contextmanager
 def connect(path: str | None = None):
