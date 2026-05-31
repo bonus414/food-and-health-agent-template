@@ -1,0 +1,63 @@
+# Starting template — adapt keys to your Hermes version.
+# Exact YAML key names can differ across Hermes releases.
+# Use this as a commented reference, then check your Hermes docs and compare
+# against a working profile you already have before running it.
+# Hermes docs: https://github.com/fiegoschris/hermes (check for the latest)
+
+name: food-health-agent
+
+# ---------------------------------------------------------------------------
+# Model — point at your local OpenAI-compatible endpoint
+# ---------------------------------------------------------------------------
+model:
+  # Replace with the base URL of your local model server.
+  # mlx_lm.server default:  http://localhost:8080/v1
+  # Ollama default:          http://localhost:11434/v1
+  # llama.cpp server:        http://localhost:8080/v1
+  base_url: http://localhost:8080/v1
+
+  # The model identifier your server expects.  For Ollama this is the model
+  # tag (e.g. "llama3.2"); for mlx_lm it is the HF repo slug or "default".
+  model: YOUR_MODEL_ID_HERE
+
+  # Local servers don't check API keys; any non-empty string works.
+  api_key: not-needed
+
+  # MANDATORY — do not remove.
+  # Hermes enforces a 64K context floor and will refuse to start if the model
+  # reports a smaller context window.  Many local models advertise 4K or 8K
+  # even when they can handle more.  This override tells Hermes to treat the
+  # model as 64K-capable so the gateway starts cleanly.
+  context_length: 65536
+
+# ---------------------------------------------------------------------------
+# Session — reset daily so stale context doesn't accumulate
+# ---------------------------------------------------------------------------
+session:
+  # Reset the chat thread at 4 AM every day.
+  # Durable state (meals, pantry, notes) lives in SQLite via the MCP tools —
+  # it is NOT stored in the chat thread.  The thread is disposable; a daily
+  # reset keeps it short and focused without losing any logged data.
+  reset_hour: 4
+
+# ---------------------------------------------------------------------------
+# Compression — disable; SQLite is the source of truth, not the context window
+# ---------------------------------------------------------------------------
+compression:
+  enabled: false
+
+# ---------------------------------------------------------------------------
+# Telegram — reads from environment variables set in .env
+# ---------------------------------------------------------------------------
+telegram:
+  bot_token: "${TELEGRAM_BOT_TOKEN}"
+  # Only messages from this chat ID will be processed.
+  allowed_chat_id: "${TELEGRAM_ALLOWED_CHAT_ID}"
+
+# ---------------------------------------------------------------------------
+# MCP servers — the tools layer
+# ---------------------------------------------------------------------------
+mcp_servers:
+  - name: food-health-tools
+    # Run from the repo root so relative paths inside mcp_server.py resolve.
+    command: python deploy/hermes-local/mcp_server.py
